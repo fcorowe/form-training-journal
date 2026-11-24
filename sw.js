@@ -1,7 +1,7 @@
 const root = self.registration.scope;
 const prefix = 'form-journal:' + new URL(root).pathname + ':';
-const cacheName = prefix + '1';
-const paths = ['index.html','style.css','app.js','journal.js','backup.js','manifest.webmanifest','icon-192.png','icon-512.png'];
+const cacheName = prefix + '2';
+const paths = ['index.html','style.css','app.js','journal.js','programme.js','backup.js','manifest.webmanifest','icon-192.png','icon-512.png'];
 const urls = paths.map(path=>new URL(path,root).href);
 self.addEventListener('install',event=>{
   event.waitUntil(caches.open(cacheName).then(cache=>cache.addAll(urls.map(url=>new Request(url,{cache:'reload'})))));

@@ -46,3 +46,11 @@ input[type=password]{font-size:16px}input[type=file]{font-size:14px}
 .privacy p+p{margin-top:10px}.btnrow{display:flex;gap:8px;align-items:center}.heroTitle,h1{overflow-wrap:break-word}
 #save-status{min-height:0}#save-status:not(:empty){border-bottom:1px solid var(--line)}
 @media(max-width:670px){.phone{height:100dvh;max-width:100%}.inputs input{min-height:48px}}
+.weeks{display:grid;grid-template-columns:repeat(6,1fr);gap:5px;margin:18px 0}
+.weeks button,.exercise-grid button{background:var(--card);border:1px solid var(--line);border-radius:8px;color:var(--ink)}
+.weeks button{height:44px}.weeks button[aria-pressed=true],.exercise-grid button[aria-pressed=true]{border-color:var(--gold);background:#342e22}
+.exercise-nav{margin:0 0 20px}.exercise-nav h2{font-size:16px}.exercise-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px}
+.exercise-grid button{text-align:left;padding:8px 10px}.exercise-grid strong,.exercise-grid small{display:block}.exercise-grid strong{font-size:13px;margin:2px 0}.exercise-grid small{font-size:11px;color:var(--muted)}
+.exercise-grid .micro{font-size:9px}.exercise-grid button[aria-pressed=true] .micro{color:var(--gold)}
+@media(max-width:385px){header{padding-left:12px;padding-right:8px}header button{padding:9px 6px}}
+.order-note{margin-top:6px;color:var(--muted);font-size:13px}.order-note summary{padding:6px 0;cursor:pointer}.order-note p{margin-top:4px}

@@ -1,21 +1,20 @@
-export const lifts = [
-  { options: ['Incline barbell press', 'Incline dumbbell press', 'Incline machine press'], targets: ['4–6', '6–8', '6–8'] },
-  { options: ['Cable curl', 'Dumbbell curl'], targets: ['8–10', '10–12'] },
-  { options: ['Rope pushdown', 'Cable bar pushdown'], targets: ['8–10', '10–12'] },
-  { options: ['Standing lateral raise', 'Cable lateral raise', 'Machine lateral raise'], targets: ['10–12', '12–15'] }
-];
-export const emptyBook = () => ({version:1, restSeconds:150, active:null, history:[]});
+import {plan,validSlot} from './programme.js';
+export const emptyBook = () => ({version:2, restSeconds:150, active:null, history:[]});
 export const units = name => /dumbbell|standing lateral raise/i.test(name) ? 'kg per hand' : 'kg';
-export const timestamp = t => Number.isSafeInteger(t) && t > 0 && t <= 8640000000000000;
-export function newSession(){
-  return {id:crypto.randomUUID(), started:Date.now(), ended:null, choices:lifts.map(()=>0),
-    sets:lifts.map(()=>[]), draft:{weight:'',reps:''}, deadline:0};
+const timestamp = t => Number.isSafeInteger(t) && t > 0 && t <= 8640000000000000;
+export const emptyDraft=()=>({weight:'',reps:''});
+export function newSession(slot){
+  const {lifts}=plan(slot);
+  return {id:crypto.randomUUID(),slot,started:Date.now(),ended:null,choices:lifts.map(()=>0),
+    sets:lifts.map(()=>[]),drafts:lifts.map(emptyDraft),selected:0,lastMove:null,deadline:0};
 }
 export function nextSet(s){
-  const move = lifts.findIndex((lift,i)=>s.sets[i].length < lift.targets.length);
-  return move < 0 ? null : {move,index:s.sets[move].length};
+  const {lifts}=plan(s.slot);
+  const unfinished=m=>s.sets[m].length<lifts[m].targets.length;
+  const move=unfinished(s.selected)?s.selected:lifts.findIndex((_,m)=>unfinished(m));
+  return move<0?null:{move,index:s.sets[move].length};
 }
-export function activeName(s,move){return lifts[move].options[s.choices[move]]}
+export function activeName(s,move){return plan(s.slot).lifts[move].options[s.choices[move]]}
 export function previous(book,move,name){
   for(const session of [...book.history].reverse()){
     if(session.sets[move].some(x=>x.name===name))return session;
@@ -23,20 +22,37 @@ export function previous(book,move,name){
   return null;
 }
 export const validLoad = (w,r) => Number.isFinite(w) && w>=0 && w<=2000 && Number.isInteger(r) && r>=1 && r<=999;
+const validDraft=d=>d && ['weight','reps'].every(k=>typeof d[k]==='string' && d[k].length<32 && /^[\d.eE+-]*$/.test(d[k]));
+function upgradeSession(old,slot){
+  const lifts=plan(null).lifts;
+  const firstOpen=lifts.findIndex((lift,i)=>old.sets[i].length<lift.targets.length);
+  const selected=Math.max(0,firstOpen);
+  const {draft,...session}=old;
+  if(!validDraft(draft))throw Error('Invalid journal entry.');
+  const last=old.sets.findLastIndex(rows=>rows.length);
+  return {...session,slot,selected,lastMove:last<0?null:last,drafts:lifts.map((_,i)=>i===selected?draft:emptyDraft())};
+}
 function validSession(s,complete){
-  if(!s || typeof s.id!=='string' || !/^[a-f0-9-]{36}$/i.test(s.id) || !timestamp(s.started))return false;
+  if(!s || (!validSlot(s.slot)&&s.slot!==null) || typeof s.id!=='string' || !/^[a-f0-9-]{36}$/i.test(s.id) || !timestamp(s.started))return false;
   if(complete ? !timestamp(s.ended) : s.ended!==null)return false;
+  const {lifts}=plan(s.slot), validMove=m=>Number.isInteger(m)&&m>=0&&m<lifts.length;
   if(!Array.isArray(s.choices)||s.choices.length!==lifts.length||!Array.isArray(s.sets)||s.sets.length!==lifts.length)return false;
-  if(!s.draft || !['weight','reps'].every(k=>typeof s.draft[k]==='string' && s.draft[k].length<32 && /^[\d.eE+-]*$/.test(s.draft[k])))return false;
-  if(s.deadline!==0 && !timestamp(s.deadline))return false;
+  if(!validMove(s.selected)||!Array.isArray(s.drafts)||s.drafts.length!==lifts.length||!s.drafts.every(validDraft))return false;
+  if(s.lastMove!==null&&(!validMove(s.lastMove)||!s.sets[s.lastMove]?.length))return false;
+  if(s.deadline!==0&&(!timestamp(s.deadline)||s.lastMove===null))return false;
   return lifts.every((lift,i)=>Number.isInteger(s.choices[i]) && !!lift.options[s.choices[i]]
     && Array.isArray(s.sets[i]) && s.sets[i].length<=lift.targets.length
     && s.sets[i].every(row=>row && lift.options.includes(row.name) && validLoad(row.weight,row.reps)));
 }
 export function validate(book){
-  if(!book||book.version!==1||![120,150,180].includes(book.restSeconds)||!Array.isArray(book.history)
+  if(book?.version===1){
+    // Past standalone workouts retain their dates and are available for lift comparisons.
+    book={...book,version:2,history:book.history.map(s=>upgradeSession(s,null)),active:book.active?upgradeSession(book.active,0):null};
+  }
+  if(!book||book.version!==2||![120,150,180].includes(book.restSeconds)||!Array.isArray(book.history)
     || !book.history.every(s=>validSession(s,true)) || (book.active!==null&&!validSession(book.active,false)))throw Error('This file contains an unsupported journal.');
-  const ids=[...book.history, ...(book.active?[book.active]:[])].map(s=>s.id);
+  const sessions=[...book.history,...(book.active?[book.active]:[])];
+  const ids=sessions.map(s=>s.id);
   if(new Set(ids).size!==ids.length)throw Error('Duplicate sessions in journal.');
   return book;
 }
@@ -52,7 +68,7 @@ export async function openJournal(){
 export function readJournal(){
   return new Promise((resolve,reject)=>{
     const req=db.transaction('journal').objectStore('journal').get('book');
-    req.onsuccess=()=>{try{const saved=req.result??{revision:0,book:emptyBook()};validate(saved.book);resolve(saved)}catch(e){reject(e)}};
+    req.onsuccess=()=>{try{const saved=req.result??{revision:0,book:emptyBook()};saved.book=validate(saved.book);resolve(saved)}catch(e){reject(e)}};
     req.onerror=()=>reject(req.error);
   });
 }
