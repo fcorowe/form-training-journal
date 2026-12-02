@@ -1,17 +1,18 @@
-import {catalogue,plan,validSlot} from './programme.js';
-export const emptyBook = () => ({version:3, restSeconds:150, active:null, history:[]});
+import {catalogue,plan,programmeOf,validProgramme,validSlot} from './programme.js';
+export const emptyBook = () => ({version:4, programme:'physique', parked:null, restSeconds:150, active:null, history:[]});
 const perHand=new Set(['Incline kettlebell press','Kettlebell curl','Single-arm kettlebell lateral raise','Double kettlebell front squat','Double kettlebell Romanian deadlift','Kettlebell shrug','Double kettlebell overhead press','Single-arm kettlebell row']);
-export const units = name => name==='Dumbbell overhead triceps extension'?'kg':/dumbbell|standing lateral raise/i.test(name)||perHand.has(name)?'kg per hand':'kg';
+const addedLoad=new Set(['Weighted pull-up','Bodyweight pull-up','Weighted chin-up','Bodyweight chin-up','Neutral-grip pull-up','Band-assisted pull-up','Bodyweight Bulgarian split squat','Hanging knee raise','Hanging leg raise','Captain’s chair knee raise','Reverse crunch']);
+export const units = name => name==='Assisted pull-up machine'?'kg assistance':addedLoad.has(name)?'kg added': name==='Dumbbell overhead triceps extension'?'kg':/dumbbell|standing lateral raise/i.test(name)||perHand.has(name)?'kg per hand':'kg';
 export const validCustomName=name=>typeof name==='string' && name===name.trim() && name.length>0 && name.length<=80 && /^[\p{L}\p{N}][\p{L}\p{N} .,'’()&+\/-]*$/u.test(name);
 function originalLayout(s){
-  return plan(s.slot).lifts.map(lift=>({family:lift.options[0],count:lift.targets.length,removed:false}));
+  return plan(s.slot,programmeOf(s)).lifts.map(lift=>({family:lift.options[0],count:lift.targets.length,removed:false}));
 }
 function familyFor(entry){
   if(entry.custom)return {options:[entry.custom],targets:['8–12']};
   return catalogue.find(lift=>lift.options[0]===entry.family);
 }
 export function sessionPlan(s){
-  const original=plan(s.slot);
+  const original=plan(s.slot,programmeOf(s));
   if(!s.layout)return original;
   const lifts=s.layout.map(entry=>{
     const family=familyFor(entry);
@@ -50,7 +51,7 @@ export function addExercise(s,group,choice,custom=''){
     s.layout[exists].removed=false;
     return;
   }
-  const recovery=[4,8].includes(plan(s.slot).week);
+  const recovery=[4,8].includes(plan(s.slot,programmeOf(s)).week);
   s.layout.push(custom?{custom,count:recovery?1:2,removed:false}:{family:family.options[0],count:recovery?1:family.targets.length,removed:false});
   s.choices.push(custom?0:choice);s.sets.push([]);s.drafts.push(emptyDraft());
 }
@@ -66,9 +67,18 @@ export function chooseVariation(s,move,choice){
   delete s.variationDrafts[nextKey];
   s.choices[move]=choice;
 }
-export function newSession(slot){
-  const {lifts}=plan(slot);
-  return {id:crypto.randomUUID(),slot,started:Date.now(),ended:null,choices:lifts.map(()=>0),
+export function switchProgramme(book,target){
+  if(!validProgramme(target))throw Error('Choose a programme.');
+  if(target===book.programme)return;
+  const current=book.active;
+  if(current?.deadline)current.restSeconds??=book.restSeconds;
+  book.active=book.parked;
+  book.parked=current;
+  book.programme=target;
+}
+export function newSession(slot,programme='physique'){
+  const {lifts}=plan(slot,programme);
+  return {id:crypto.randomUUID(),programme,slot,started:Date.now(),ended:null,choices:lifts.map(lift=>lift.defaultChoice),
     sets:lifts.map(()=>[]),drafts:lifts.map(emptyDraft),selected:0,lastMove:null,deadline:0};
 }
 export function nextSet(s){
@@ -79,11 +89,15 @@ export function nextSet(s){
 }
 export function activeName(s,move){return sessionPlan(s).lifts[move].options[s.choices[move]]}
 export function previous(book,name){
-  for(const session of [...book.history].reverse()){
-    const rows=session.sets.findLast(group=>group.some(x=>x.name===name));
-    if(rows)return {ended:session.ended,rows};
+  let latest=null;
+  // An unfinished workout in the other programme can already contain logged lifts.
+  for(const session of [...book.history,book.parked].filter(Boolean)){
+    const rows=session.sets.flat().filter(row=>row.name===name);
+    if(!rows.length)continue;
+    const when=rows.reduce((t,row)=>Math.max(t,row.loggedAt??session.ended??session.started),0);
+    if(!latest||when>=latest.ended)latest={ended:when,programme:programmeOf(session),rows};
   }
-  return null;
+  return latest;
 }
 export const validLoad = (w,r) => Number.isFinite(w) && w>=0 && w<=2000 && Number.isInteger(r) && r>=1 && r<=999;
 const validDraft=d=>d && ['weight','reps'].every(k=>typeof d[k]==='string' && d[k].length<32 && /^[\d.eE+-]*$/.test(d[k]));
@@ -97,7 +111,7 @@ function upgradeSession(old,slot){
   return {...session,slot,selected,lastMove:last<0?null:last,drafts:lifts.map((_,i)=>i===selected?draft:emptyDraft())};
 }
 function validSession(s,complete){
-  if(!s || (!validSlot(s.slot)&&s.slot!==null) || typeof s.id!=='string' || !/^[a-f0-9-]{36}$/i.test(s.id) || !timestamp(s.started))return false;
+  if(!s || !validProgramme(programmeOf(s)) || (s.restSeconds!==undefined&&![120,150,180].includes(s.restSeconds)) || (!validSlot(s.slot)&&s.slot!==null) || typeof s.id!=='string' || !/^[a-f0-9-]{36}$/i.test(s.id) || !timestamp(s.started))return false;
   if(complete ? !timestamp(s.ended) : s.ended!==null)return false;
   if(s.layout!==undefined){
     if(!Array.isArray(s.layout)||!s.layout.length||!Array.isArray(s.sets)||s.layout.length!==s.sets.length)return false;
@@ -113,7 +127,7 @@ function validSession(s,complete){
   if(s.deadline!==0&&(!timestamp(s.deadline)||s.lastMove===null))return false;
   return lifts.every((lift,i)=>Number.isInteger(s.choices[i]) && !!lift.options[s.choices[i]]
     && Array.isArray(s.sets[i]) && s.sets[i].length<=lift.targets.length
-    && s.sets[i].every(row=>row && lift.options.includes(row.name) && validLoad(row.weight,row.reps)));
+    && s.sets[i].every(row=>row && lift.options.includes(row.name) && validLoad(row.weight,row.reps) && (row.loggedAt===undefined||timestamp(row.loggedAt))));
 }
 export function validate(book){
   if(book?.version===1){
@@ -121,9 +135,12 @@ export function validate(book){
     book={...book,version:2,history:book.history.map(s=>upgradeSession(s,null)),active:book.active?upgradeSession(book.active,0):null};
   }
   if(book?.version===2)book={...book,version:3};
-  if(!book||book.version!==3||![120,150,180].includes(book.restSeconds)||!Array.isArray(book.history)
+  if(book?.version===3)book={...book,version:4,programme:'physique',parked:null};
+  if(!book||book.version!==4||!validProgramme(book.programme)
+    || (book.parked!==null&&(!validSession(book.parked,false)||programmeOf(book.parked)===book.programme))
+    || (book.active&&programmeOf(book.active)!==book.programme)||![120,150,180].includes(book.restSeconds)||!Array.isArray(book.history)
     || !book.history.every(s=>validSession(s,true)) || (book.active!==null&&!validSession(book.active,false)))throw Error('This file contains an unsupported journal.');
-  const sessions=[...book.history,...(book.active?[book.active]:[])];
+  const sessions=[...book.history,...[book.active,book.parked].filter(Boolean)];
   const ids=sessions.map(s=>s.id);
   if(new Set(ids).size!==ids.length)throw Error('Duplicate sessions in journal.');
   return book;
