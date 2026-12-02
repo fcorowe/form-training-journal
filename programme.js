@@ -2,26 +2,27 @@
 const days = [
   {title:'Chest & arms', day:'Tuesday', reason:'Start with the incline press while your shoulders and triceps are fresh. Curls, pushdowns and raises follow.',
    lifts:[
-    [['Incline barbell press','Incline dumbbell press','Incline machine press'],['4–6','6–8','6–8']],
-    [['Cable curl','Dumbbell curl'],['8–10','10–12']],
-    [['Rope pushdown','Cable bar pushdown'],['8–10','10–12']],
-    [['Standing lateral raise','Cable lateral raise','Machine lateral raise'],['10–12','12–15']]
+    [['Incline barbell press','Incline dumbbell press','Incline machine press','Incline Smith machine press','Incline kettlebell press','Incline cable chest press','Neutral-grip incline dumbbell press'],['4–6','6–8','6–8']],
+    [['Cable curl','Dumbbell curl','Barbell curl','EZ-bar curl','Kettlebell curl','Machine preacher curl','Incline dumbbell curl'],['8–10','10–12']],
+    [['Rope pushdown','Cable bar pushdown','Single-arm cable pushdown','Dumbbell overhead triceps extension','EZ-bar lying triceps extension','Machine triceps extension','Kettlebell overhead triceps extension'],['8–10','10–12']],
+    [['Standing lateral raise','Cable lateral raise','Machine lateral raise','Seated dumbbell lateral raise','Single-arm kettlebell lateral raise','Incline dumbbell lateral raise','Cuff cable lateral raise'],['10–12','12–15']]
    ]},
   {title:'Legs & traps',day:'Thursday',reason:'Start with the main knee-dominant lift. Keep the hip hinge early enough to perform it with control, then finish with leg curls and shrugs.',
    lifts:[
-    [['Leg press','Hack squat','Goblet squat'],['6–8','8–10','10–12']],
-    [['Barbell Romanian deadlift','Dumbbell Romanian deadlift'],['8–10','8–10']],
-    [['Seated leg curl','Lying leg curl'],['10–12','10–12']],
-    [['Dumbbell shrug','Barbell shrug'],['10–12','10–12']]
+    [['Leg press','Hack squat','Goblet squat','Front squat','Smith machine squat','Double kettlebell front squat','Belt squat'],['6–8','8–10','10–12']],
+    [['Barbell Romanian deadlift','Dumbbell Romanian deadlift','Double kettlebell Romanian deadlift','Smith machine Romanian deadlift','Cable pull-through','Trap-bar Romanian deadlift','Single-leg dumbbell Romanian deadlift'],['8–10','8–10']],
+    [['Seated leg curl','Lying leg curl','Standing machine leg curl','Ankle-strap cable leg curl','Slider leg curl','Stability ball leg curl','Banded leg curl'],['10–12','10–12']],
+    [['Dumbbell shrug','Barbell shrug','Kettlebell shrug','Trap-bar shrug','Smith machine shrug','Cable shrug','Machine shrug'],['10–12','10–12']]
    ]},
   {title:'Shoulders & back',day:'Saturday',reason:'Start with the shoulder press for pressing strength. Follow with a vertical pull and a row, then finish with rear-delt work.',
    lifts:[
-    [['Seated dumbbell shoulder press','Machine shoulder press'],['6–8','8–10','10–12']],
-    [['Lat pulldown','Neutral-grip lat pulldown'],['8–10','8–10']],
-    [['Chest-supported machine row','Seated cable row'],['8–12','8–12']],
-    [['Reverse pec deck','Cable rear-delt fly'],['12–15','12–15']]
+    [['Seated dumbbell shoulder press','Machine shoulder press','Standing barbell overhead press','Smith machine shoulder press','Double kettlebell overhead press','Single-arm cable shoulder press','Standing dumbbell shoulder press'],['6–8','8–10','10–12']],
+    [['Lat pulldown','Neutral-grip lat pulldown','Single-arm cable lat pulldown','Plate-loaded lat pulldown','Underhand lat pulldown','Half-kneeling cable lat pulldown','Straight-arm cable pulldown'],['8–10','8–10']],
+    [['Chest-supported machine row','Seated cable row','Chest-supported dumbbell row','Barbell bent-over row','Single-arm kettlebell row','T-bar row','Single-arm dumbbell row'],['8–12','8–12']],
+    [['Reverse pec deck','Cable rear-delt fly','Bent-over dumbbell reverse fly','Chest-supported dumbbell reverse fly','Single-arm cable reverse fly','Band reverse fly','Cable rear-delt row'],['12–15','12–15']]
    ]}
 ];
+export const catalogue=days.flatMap(day=>day.lifts.map(([options,targets])=>({options,targets})));
 export const sessionCount=36;
 export const validSlot=n=>Number.isInteger(n)&&n>=0&&n<sessionCount;
 export const weekOf=slot=>Math.floor(slot/3)+1;

@@ -1,5 +1,5 @@
-import {plan,weekOf,phase,slotLabel,nextPlanned,sessionCount} from './programme.js';
-import {emptyDraft,units,newSession,nextSet,activeName,previous,validLoad,openJournal,writeJournal} from './journal.js';
+import {catalogue,plan,weekOf,phase,slotLabel,nextPlanned,sessionCount} from './programme.js';
+import {chooseVariation,sessionPlan,addExercise,setRemoved,changeSetCount,emptyDraft,units,newSession,nextSet,activeName,previous,validLoad,openJournal,writeJournal} from './journal.js';
 import {encryptBook,decryptBook} from './backup.js';
 
 const main=document.querySelector('main'), footer=document.querySelector('footer'), status=document.querySelector('#save-status');
@@ -8,6 +8,7 @@ let shownWeek=1,previewSlot=0,inspected=0;
 let writes=Promise.resolve(),busy=false,writeFailure=false;
 const button=(act,title,cls='secondary')=>'<button type="button" class="'+cls+'" data-action="'+act+'">'+title+'</button>';
 const primary=(act,label)=>button(act,label+'<span aria-hidden="true">→</span>','primary');
+const safe=value=>String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
 const eye=text=>'<div class="micro accent">'+text+'</div>';
 const panel=(label,body)=>'<div class="panel">'+eye(label)+body+'</div>';
 const format=s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
@@ -26,7 +27,7 @@ function enqueue(change){
   return operation;
 }
 function go(to){page=to;status.textContent='';render()}
-function resumePage(){return book.active?.deadline&&!book.active.browsing?'rest':nextSet(book.active)?'workout':'finish'}
+function resumePage(){if(!nextSet(book.active))return 'finish';return book.active.deadline&&!book.active.browsing?'rest':'workout'}
 function fields(w='',r='',unit='kg'){
   return '<div class="inputs"><label>Weight ('+unit+')<input id="weight" type="number" inputmode="decimal" min="0" max="2000" step="any" value="'+w+'"></label><label>Reps<input id="reps" type="number" inputmode="numeric" min="1" max="999" step="1" value="'+r+'"></label></div>';
 }
@@ -35,15 +36,16 @@ function values(){
   if(w.value===''||r.value===''||!w.validity.valid||!r.validity.valid||!validLoad(+w.value,+r.value))throw Error('Enter a weight and a whole number of reps.');
   return {weight:+w.value,reps:+r.value};
 }
-function pastSet(session,m,i,name){const row=session?.sets[m][i];return row?.name===name?row.weight+' × '+row.reps:'—'}
+function pastSet(session,i,name){const row=session?.rows[i];return row?.name===name?row.weight+' × '+row.reps:'—'}
 function summary(session,editable){
-  return session.sets.map((rows,m)=>rows.length?panel('Exercise 0'+(m+1),rows.map((r,i)=>'<div class="pair"><p>'+r.name+'<br><b>'+r.weight+' '+units(r.name)+' × '+r.reps+' reps</b></p>'+(editable?button('edit/'+m+'/'+i,'Edit','edit'):'')+'</div>').join('')):'').join('');
+  return session.sets.map((rows,m)=>rows.length?panel('Exercise 0'+(m+1),rows.map((r,i)=>'<div class="pair"><p>'+safe(r.name)+'<br><b>'+r.weight+' '+units(r.name)+' × '+r.reps+' reps</b></p>'+(editable?button('edit/'+m+'/'+i,'Edit','edit'):'')+'</div>').join('')):'').join('');
 }
 function exerciseList(s){
-  const {lifts}=plan(s.slot);
-  return '<section class="exercise-nav"><h2>Session exercises</h2><div class="exercise-grid">'+lifts.map((lift,m)=>{
+  const {lifts}=sessionPlan(s);
+  return '<section class="exercise-nav"><div class="row"><h2>Session exercises</h2>'+button('manage','Edit session','plain')+'</div><div class="exercise-grid">'+lifts.map((lift,m)=>{
+    if(lift.removed)return '';
     const logged=s.sets[m].length,selected=nextSet(s)?.move===m;
-    return '<button data-action="lift/'+m+'" aria-pressed="'+selected+'"><span class="micro">'+(m+1)+' · '+(m===0?'Priority lift':'Exercise')+'</span><strong>'+activeName(s,m)+'</strong><small>'+logged+'/'+lift.targets.length+' sets'+(logged===lift.targets.length?' · Done':'')+'</small></button>';
+    return '<button data-action="lift/'+m+'" aria-pressed="'+selected+'"><span class="micro">'+(m+1)+' · '+(m===0?'Priority lift':'Exercise')+'</span><strong>'+safe(activeName(s,m))+'</strong><small>'+logged+'/'+lift.targets.length+' sets'+(logged===lift.targets.length?' · Done':'')+'</small></button>';
   }).join('')+'</div><details class="order-note"><summary>Why this order?</summary><p>'+plan(s.slot).reason+'</p></details></section>';
 }
 function programmeView(){
@@ -52,8 +54,8 @@ function programmeView(){
   const phaseInfo=phase(shownWeek);
   const days=Array.from({length:3},(_,d)=>{
     const slot=(shownWeek-1)*3+d,day=plan(slot),saved=book.history.findLast(h=>h.slot===slot);
-    const state=current?.slot===slot?'In progress':saved?'Saved · '+count(saved)+'/'+day.total+' sets':'Planned';
-    return button('preview/'+slot,'<span class="index">0'+(d+1)+'</span><span class="details"><strong>'+day.title+'</strong><small>'+day.day+' · '+day.total+' working sets · '+state+'</small></span><span class="arrow">›</span>','item');
+    const state=current?.slot===slot?'In progress':saved?'Saved · '+count(saved)+'/'+sessionPlan(saved).total+' sets':'Planned';
+    return button('preview/'+slot,'<span class="index">0'+(d+1)+'</span><span class="details"><strong>'+day.title+'</strong><small>'+day.day+' · '+(current?.slot===slot?sessionPlan(current).total:saved?sessionPlan(saved).total:day.total)+' working sets · '+state+'</small></span><span class="arrow">›</span>','item');
   }).join('');
   return eye('Greek God Physique')+'<h1>Programme</h1><p>12 weeks · 3 sessions per week</p><div class="weeks">'+weekButtons+'</div>'+panel('Week '+shownWeek+' / '+phaseInfo.title,'<p>'+phaseInfo.cue+'</p>')+days;
 }
@@ -62,12 +64,12 @@ function render(){
   let html='',action='';
   const s=book.active, slot=s&&nextSet(s);
   const m=slot?.move,i=slot?.index,n=slot&&activeName(s,m);
-  const activePlan=s&&plan(s.slot),lifts=activePlan?.lifts;
+  const activePlan=s&&sessionPlan(s),lifts=activePlan?.lifts;
   if(page==='home'){
-    const slot=s?.slot??nextPlanned(book),day=slot===null?null:plan(slot);
+    const slot=s?.slot??nextPlanned(book),day=activePlan??(slot===null?null:plan(slot));
     const completed=new Set(book.history.map(h=>h.slot).filter(Number.isInteger)).size;
     html=eye('Training journal')+'<h1>Today</h1><div class="hero"><div class="micro">12-week programme</div><div class="heroTitle">Greek God<br>Physique</div></div><div class="section"><h2>Your programme</h2>'+button('programme','All 12 weeks','plain')+'</div>'+
-      (day?panel((s?'In progress · ':'Up next · ')+slotLabel(slot),'<h2>'+day.title+'</h2><p>'+day.total+' working sets · '+(day.total===5?'25–40':'40–55')+' min</p>'):panel('Programme complete','<h2>36 sessions saved</h2>'))+
+      (day?panel((s?'In progress · ':'Up next · ')+slotLabel(slot),'<h2>'+day.title+'</h2><p>'+day.total+' working sets'+(s?.layout?'':' · '+(day.total===5?'25–40':'40–55')+' min')+'</p>'):panel('Programme complete','<h2>36 sessions saved</h2>'))+
       '<p>'+completed+' of '+sessionCount+' sessions saved</p>';
     if(book.history.length)html+='<div class="section"><h2>Recent sessions</h2></div>'+[...book.history].reverse().slice(0,5).map(h=>button('detail/'+h.id,'<span class="details"><strong>'+plan(h.slot).title+'</strong><small>'+date(h.ended)+' · '+count(h)+' sets</small></span><span class="arrow">›</span>','item')).join('');
     action=s?primary('resume','Resume workout'):day?primary('preview/'+slot,'View workout'):primary('programme','View programme');
@@ -83,30 +85,47 @@ function render(){
     if(s&&s.slot!==previewSlot)html+=panel('Workout in progress','<p>Finish '+plan(s.slot).title+' before starting another session.</p>');
     action=s?primary('resume','Resume '+plan(s.slot).title):primary('start',saved?'Repeat session':'Start workout');
   }else if(page==='workout'&&slot){
-    const prev=previous(book,m,n);
-    html=exerciseList(s)+(s.deadline?button('rest','Rest · <span id="rest-remaining"></span>','plain'):'')+eye('Exercise 0'+(m+1)+' / 04')+'<h1>'+n+'</h1><div class="row training"><span>'+(m?'Accessory sets':'Reverse pyramid')+'</span>'+button('swap','⇄ Swap exercise','swap')+'</div><table><thead><tr><th>Set</th><th>Target</th><th>Last time</th><th>Today</th></tr></thead><tbody>'+lifts[m].targets.map((target,j)=>{
+    const prev=previous(book,n);
+    html=exerciseList(s)+(s.deadline?button('rest','Rest · <span id="rest-remaining"></span>','plain'):'')+eye('Exercise '+(lifts.slice(0,m+1).filter(lift=>!lift.removed).length)+' / '+lifts.filter(lift=>!lift.removed).length)+'<h1>'+safe(n)+'</h1><div class="row training"><span>'+(m?'Accessory sets':'Reverse pyramid')+'</span>'+(lifts[m].options.length>1?button('swap','⇄ Swap exercise','swap'):'')+'</div><table><thead><tr><th>Set</th><th>Target</th><th>Last time</th><th>Today</th></tr></thead><tbody>'+lifts[m].targets.map((target,j)=>{
       const row=s.sets[m][j];
-      return '<tr class="'+(i===j?'current':'')+'"><td>0'+(j+1)+'</td><td>'+target+'</td><td>'+pastSet(prev,m,j,n)+'</td><td>'+(row?button('edit/'+m+'/'+j,'✓ '+row.weight+' × '+row.reps,'edit'):i===j?'Current':'—')+'</td></tr>';
-    }).join('')+'</tbody></table><div class="entry">'+eye('Set 0'+(i+1)+' entry')+fields(s.drafts[m].weight,s.drafts[m].reps,units(n))+'</div>'+panel('Previous session',prev?'<h3>'+date(prev.ended)+'</h3><p>'+prev.sets[m].filter(r=>r.name===n).map(r=>r.weight+' '+units(n)+' × '+r.reps).join(' / ')+'</p>':'<h3>First time logging this lift</h3><p>Today’s sets will be here next time.</p>')+button('finish','Review and finish workout','finish');
+      return '<tr class="'+(i===j?'current':'')+'"><td>0'+(j+1)+'</td><td>'+target+'</td><td>'+pastSet(prev,j,n)+'</td><td>'+(row?button('edit/'+m+'/'+j,'✓ '+row.weight+' × '+row.reps,'edit'):i===j?'Current':'—')+'</td></tr>';
+    }).join('')+'</tbody></table><div class="entry">'+eye('Set 0'+(i+1)+' entry')+fields(s.drafts[m].weight,s.drafts[m].reps,units(n))+'</div>'+panel('Previous session',prev?'<h3>'+date(prev.ended)+'</h3><p>'+prev.rows.filter(r=>r.name===n).map(r=>r.weight+' '+units(n)+' × '+r.reps).join(' / ')+'</p>':'<h3>First time logging this lift</h3><p>Today’s sets will be here next time.</p>')+button('finish','Review and finish workout','finish');
     action=primary('log','Log set');
   }else if(page==='rest'&&slot){
     const last=s.sets[s.lastMove].at(-1);
-    html=eye('Recovery')+'<h1>Rest timer</h1><p>✓ '+last.name+' · '+last.weight+' '+units(last.name)+' × '+last.reps+'</p><div class="dial"><div class="dialText"><div class="digits"></div><div id="dial-label" class="micro"></div></div></div><div class="controls">'+[120,150,180].map(v=>'<button class="adjust" aria-pressed="'+(book.restSeconds===v)+'" data-action="duration/'+v+'">'+format(v)+'</button>').join('')+'</div>'+panel('Up next / Set 0'+(i+1),'<h2>'+n+'</h2><p>'+lifts[m].targets[i]+' target reps</p>')+button('edit/'+s.lastMove+'/'+(s.sets[s.lastMove].length-1),'Edit last set','plain')+exerciseList(s);
+    html=eye('Recovery')+'<h1>Rest timer</h1><p>✓ '+safe(last.name)+' · '+last.weight+' '+units(last.name)+' × '+last.reps+'</p><div class="dial"><div class="dialText"><div class="digits"></div><div id="dial-label" class="micro"></div></div></div><div class="controls">'+[120,150,180].map(v=>'<button class="adjust" aria-pressed="'+(book.restSeconds===v)+'" data-action="duration/'+v+'">'+format(v)+'</button>').join('')+'</div>'+panel('Up next / Set 0'+(i+1),'<h2>'+safe(n)+'</h2><p>'+lifts[m].targets[i]+' target reps</p>')+button('edit/'+s.lastMove+'/'+(s.sets[s.lastMove].length-1),'Edit last set','plain')+exerciseList(s);
     action=primary('continue','Skip rest');
   }else if(page==='inspected'){
-    html=exerciseList(s)+eye('Completed exercise')+'<h1>'+activeName(s,inspected)+'</h1>'+s.sets[inspected].map((r,i)=>button('edit/'+inspected+'/'+i,'Set '+(i+1)+' · '+r.name+' · '+r.weight+' '+units(r.name)+' × '+r.reps+' · Edit','item')).join('');
+    html=exerciseList(s)+eye('Completed exercise')+'<h1>'+safe(activeName(s,inspected))+'</h1>'+s.sets[inspected].map((r,i)=>button('edit/'+inspected+'/'+i,'Set '+(i+1)+' · '+safe(r.name)+' · '+r.weight+' '+units(r.name)+' × '+r.reps+' · Edit','item')).join('');
     action=primary('resume','Back to session');
+  }else if(page==='manage'){
+    html=eye('This session only')+'<h1>Edit session</h1><p>Adjust the planned sets or exercises. Logged sets stay in your workout history.</p>'+lifts.map((lift,m)=>{
+      const logged=s.sets[m].length,planned=lift.targets.length;
+      const title='<h3>'+safe(activeName(s,m))+'</h3>';
+      if(lift.removed)return panel('Removed from this session',title+'<p>'+logged+' logged</p>'+button('restore-lift/'+m,'Restore exercise','plain'));
+      return panel('Exercise '+(m+1),title+'<p>'+planned+' planned · '+logged+' logged</p><div class="toolbar">'+
+        '<button class="secondary" data-action="sets-minus/'+m+'" '+(planned<=Math.max(1,logged)?'disabled':'')+'>− Set</button>'+
+        button('sets-plus/'+m,'+ Set')+button('remove-lift/'+m,'Remove exercise','plain')+'</div>');
+    }).join('')+button('library','+ Add exercise','secondary');
+    action=primary('resume','Back to workout');
+  }else if(page==='library'){
+    html=eye('This session only')+'<h1>Add exercise</h1><label class="picker-label">Exercise library<select id="exercise-choice">'+catalogue.map((lift,g)=>
+      '<optgroup label="'+lift.options[0]+'">'+lift.options.map((name,i)=>'<option value="'+g+'/'+i+'">'+name+'</option>').join('')+'</optgroup>').join('')+
+      '</select></label>'+button('append','Add selected exercise')+
+      panel('Custom exercise','<label>Exercise name<input type="text" id="custom-name" maxlength="80" placeholder="e.g. Standing calf raise"></label>'+button('append-custom','Add custom exercise','plain'));
+    action=primary('manage','Back to session editor');
   }else if(page==='swap'&&slot){
-    html=eye('This session')+'<h1>Swap exercise</h1><p>Choose a variation for the remaining sets. Each lift keeps its own history.</p>'+lifts[m].options.map((opt,j)=>{
-      const h=previous(book,m,opt), row=h?.sets[m].find(v=>v.name===opt);
+    html=eye('This session')+'<h1>Swap exercise</h1><p>Current lift: '+safe(n)+'. Choose an alternative for the remaining sets.</p>'+lifts[m].options.map((opt,j)=>{
+      if(opt===n)return '';
+      const h=previous(book,opt), row=h?.rows.find(v=>v.name===opt);
       return button('choose/'+j,'<span class="details"><strong>'+opt+'</strong><small>'+(row?'Last time · '+row.weight+' '+units(opt)+' × '+row.reps:'First time logging this lift')+'</small></span>'+(opt===n?'✓':'›'),'item');
     }).join('');
     action=primary('resume','Back to workout');
   }else if(page==='edit'){
     const [move,index]=editAt,row=s.sets[move][index];
-    html=eye('Correct set 0'+(index+1))+'<h1>'+row.name+'</h1><div class="entry">'+fields(row.weight,row.reps,units(row.name))+'</div>'+button('resume','Cancel','plain');action=primary('save-edit','Save correction');
+    html=eye('Correct set 0'+(index+1))+'<h1>'+safe(row.name)+'</h1><div class="entry">'+fields(row.weight,row.reps,units(row.name))+'</div>'+button('resume','Cancel','plain');action=primary('save-edit','Save correction');
   }else if(page==='finish'){
-    html=eye('Workout review')+'<h1>Finish workout?</h1><p>'+count(s)+' of '+activePlan.total+' working sets logged.</p>'+summary(s,true)+(slot?button('back-active','Back to session','plain'):'');
+    html=eye('Workout review')+'<h1>Finish workout?</h1><p>'+count(s)+' of '+activePlan.total+' working sets logged.</p>'+button('manage','Edit session','plain')+summary(s,true)+(slot?button('back-active','Back to session','plain'):'');
     action=primary('complete',count(s)?'Finish and save':'End empty workout');
   }else if(page==='detail'){
     const h=book.history.find(v=>v.id===detailId);
@@ -143,15 +162,31 @@ async function act(raw){
   if(writeFailure)throw Error('Reload the app to see the latest saved journal.');
   await writes;
   switch(a){
-    case 'home': case 'data': case 'swap': case 'finish': case 'export': case 'import':
+    case 'manage': case 'library': case 'home': case 'data': case 'swap': case 'finish': case 'export': case 'import':
       if(backupUrl){URL.revokeObjectURL(backupUrl);backupUrl=null}restoreBook=null;go(a);break;
     case 'programme':shownWeek=page==='preview'?weekOf(previewSlot):weekOf(book.active?.slot??nextPlanned(book)??35);go('programme');break;
     case 'week':shownWeek=Number(arg);go('programme');break;
     case 'preview':previewSlot=Number(arg);go('preview');break;
     case 'lift':{
       const move=Number(arg),s=book.active;
-      if(s.sets[move].length===plan(s.slot).lifts[move].targets.length){inspected=move;go('inspected');break}
+      if(s.sets[move].length===sessionPlan(s).lifts[move].targets.length){inspected=move;go('inspected');break}
       await enqueue(b=>{b.active.selected=move;b.active.browsing=true});go('workout');break;
+    }
+    case 'sets-plus': case 'sets-minus': case 'remove-lift': case 'restore-lift':{
+      const pos=main.scrollTop;
+      await enqueue(b=>{
+        const move=Number(arg);
+        if(a.startsWith('sets-'))changeSetCount(b.active,move,a==='sets-plus'?1:-1);
+        else setRemoved(b.active,move,a==='remove-lift');
+      });
+      go('manage');main.scrollTop=pos;break;
+    }
+    case 'append': case 'append-custom':{
+      const [group,choice]=document.querySelector('#exercise-choice').value.split('/').map(Number);
+      const custom=a==='append-custom'?document.querySelector('#custom-name').value.trim():'';
+      if(a==='append-custom'&&!custom)throw Error('Enter an exercise name.');
+      await enqueue(b=>addExercise(b.active,group,choice,custom));
+      go('manage');break;
     }
     case 'rest':await enqueue(b=>{b.active.browsing=false});go('rest');break;
     case 'resume': go(resumePage());break;
@@ -166,7 +201,7 @@ async function act(raw){
     case 'duration':
       await enqueue(b=>{b.active.deadline+=1000*(Number(arg)-b.restSeconds);b.restSeconds=Number(arg)});go('rest');break;
     case 'continue':await enqueue(b=>{b.active.deadline=0});go('workout');break;
-    case 'choose':await enqueue(b=>{const s=b.active,{move}=nextSet(s);if(s.choices[move]!==+arg){s.choices[move]=+arg;s.drafts[move]=emptyDraft()}});go('workout');break;
+    case 'choose':await enqueue(b=>{const s=b.active,{move}=nextSet(s);chooseVariation(s,move,Number(arg))});go('workout');break;
     case 'edit':editAt=[+arg,+idx];go('edit');break;
     case 'save-edit':{const entry=values();await enqueue(b=>Object.assign(b.active.sets[editAt[0]][editAt[1]],entry));go(resumePage());break}
     case 'back-active':go(nextSet(book.active)?resumePage():'finish');break;
@@ -188,8 +223,8 @@ async function act(raw){
 }
 document.addEventListener('click',async event=>{
   const el=event.target.closest('[data-action]');if(!el||!book||busy)return;
-  busy=true;
-  try{await act(el.dataset.action)}catch(error){status.textContent=error.message}finally{busy=false}
+  busy=true;main.setAttribute('aria-busy','true');
+  try{await act(el.dataset.action)}catch(error){status.textContent=error.message}finally{busy=false;main.removeAttribute('aria-busy')}
 });
 main.addEventListener('input',event=>{
   const {id,value}=event.target;

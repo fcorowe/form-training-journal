@@ -54,3 +54,7 @@ input[type=password]{font-size:16px}input[type=file]{font-size:14px}
 .exercise-grid .micro{font-size:9px}.exercise-grid button[aria-pressed=true] .micro{color:var(--gold)}
 @media(max-width:385px){header{padding-left:12px;padding-right:8px}header button{padding:9px 6px}}
 .order-note{margin-top:6px;color:var(--muted);font-size:13px}.order-note summary{padding:6px 0;cursor:pointer}.order-note p{margin-top:4px}
+
+.picker-label{display:block;color:var(--muted);margin:18px 0 12px}
+.picker-label select{display:block;max-width:100%;width:100%;margin-top:6px;background:var(--card);color:var(--ink);padding:12px 8px;border:1px solid var(--line);border-radius:8px;font-size:16px}
+#custom-name{font-size:16px}.toolbar .plain{margin-left:auto}
