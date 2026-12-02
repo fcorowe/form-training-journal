@@ -29,9 +29,16 @@ catalogue.push(
   {options:['Dumbbell Bulgarian split squat','Bodyweight Bulgarian split squat','Smith machine split squat','Kettlebell split squat','Barbell split squat','Dumbbell reverse lunge','Goblet split squat'],targets:['6–8','8–10']},
   {options:['Hanging knee raise','Hanging leg raise','Captain’s chair knee raise','Reverse crunch','Cable crunch','Machine abdominal crunch','Weighted floor crunch'],targets:['10–15','10–15']}
 );
+catalogue.push(
+  {options:['Machine chest press','Barbell bench press','Flat dumbbell press','Smith machine bench press','Plate-loaded chest press','Cable chest press','Neutral-grip flat dumbbell press'],targets:['4–6','6–8','8–10']},
+  {options:['Angled machine calf raise','Standing machine calf raise','Seated machine calf raise','Leg press calf raise','Smith machine calf raise','Single-leg dumbbell calf raise','Standing bodyweight calf raise'],targets:['10–12','10–12','10–12','10–12']},
+  {options:['Machine leg extension','Single-leg machine extension','Cable leg extension','Banded leg extension','Reverse Nordic curl','Assisted sissy squat','Spanish squat'],targets:['8–10','8–10','8–10','8–10']},
+  {options:['Incline dumbbell triceps extension','Flat dumbbell triceps extension','Incline EZ-bar triceps extension','Incline cable triceps extension','Overhead rope triceps extension','Single-arm overhead cable extension','Single-arm dumbbell triceps extension'],targets:['8–10','10–12','13–15']}
+);
 export const programmes={
   physique:{name:'Greek God Physique',description:'Chest and arms, legs and traps, then shoulders and back each week.'},
-  strength:{name:'Strength Accelerator',description:'Two workouts alternate across three training days. Week 1 runs A/B/A and week 2 runs B/A/B.'}
+  strength:{name:'Strength Accelerator',description:'Two workouts alternate across three training days. Week 1 runs A/B/A and week 2 runs B/A/B.'},
+  thor:{name:'Thor: Shoulder Focused',description:'Chest, biceps and shoulders on day one. Legs, calves and traps on day two. Shoulders, back and triceps on day three.'}
 };
 export const programmeOf=s=>s.programme??'physique';
 export const validProgramme=id=>typeof id==='string'&&Object.hasOwn(programmes,id);
@@ -41,13 +48,32 @@ const strengthDays=[
   {title:'B · Back, biceps & legs',reason:'Start with the pull-up for a consistent strength comparison. Train split squats and hip hinges next, then finish with curls and rear delts.',
    exercises:['Weighted pull-up','Dumbbell Bulgarian split squat','Barbell Romanian deadlift','Incline dumbbell curl','Bent-over dumbbell reverse fly']}
 ];
-function strengthPlan(slot){
-  const template=strengthDays[slot%2];
+function namedPlan(template){
   const lifts=template.exercises.map(name=>{
     const family=catalogue.find(lift=>lift.options.includes(name));
     return {...family,defaultChoice:family.options.indexOf(name)};
   });
   return {title:template.title,reason:template.reason,lifts};
+}
+const thorDays=[
+  {title:'Upper · Chest, biceps & shoulders',reason:'Start with the incline press, follow with the machine press and curls, then finish with rear and side delts.',
+   exercises:['Incline dumbbell press','Machine chest press','Incline dumbbell curl','Bent-over dumbbell reverse fly','Standing lateral raise'],
+   targets:[['4–6','6–8','8–10'],['4–6','6–8','8–10'],['4–6','6–8','8–10'],['13–15','4–6','4–6','4–6'],['13–15','4–6','4–6','4–6']],
+   methods:['Reverse pyramid','Reverse pyramid','Reverse pyramid','Rest-pause','Rest-pause']},
+  {title:'Lower · Legs, calves & traps',reason:'Start with calves, then split squats. Follow with leg extensions, leg curls and shrugs. Log split squat reps per side.',
+   exercises:['Angled machine calf raise','Dumbbell Bulgarian split squat','Machine leg extension','Lying leg curl','Cable shrug'],
+   targets:[Array(4).fill('10–12'),Array(4).fill('8–10'),Array(4).fill('8–10'),Array(3).fill('8–10'),Array(3).fill('10–12')],
+   methods:Array(5).fill('Ascending sets')},
+  {title:'Upper · Shoulders, back & triceps',reason:'Press overhead first, then pull down. Follow with triceps extensions, rows and incline lateral raises.',
+   exercises:['Seated dumbbell shoulder press','Lat pulldown','Incline dumbbell triceps extension','Seated cable row','Incline dumbbell lateral raise'],
+   targets:[['6–8','8–10','10–12'],['6–8','8–10','10–12'],['8–10','10–12','13–15'],['10–12','10–12'],['6–8','8–10','10–12']],
+   methods:['Reverse pyramid','Reverse pyramid','Reverse pyramid','Straight sets','Reverse pyramid']}
+];
+function thorPlan(slot){
+  const template=thorDays[slot%3];
+  const day=namedPlan(template);
+  day.lifts=day.lifts.map((lift,i)=>({...lift,targets:template.targets[i],method:template.methods[i]}));
+  return day;
 }
 export const sessionCount=36;
 export const validSlot=n=>Number.isInteger(n)&&n>=0&&n<sessionCount;
@@ -60,8 +86,11 @@ export function phase(week){
 }
 export function plan(slot,programme='physique'){
   const day=days[(slot??0)%3],week=weekOf(slot??0),recovery=week===4||week===8;
-  const template=programme==='strength'?strengthPlan(slot):{...day,lifts:day.lifts.map(([options,targets])=>({options,targets,defaultChoice:0}))};
-  const lifts=template.lifts.map((lift,i)=>({...lift,targets:recovery?lift.targets.slice(0,i===0?2:1):lift.targets}));
+  let template;
+  if(programme==='thor')template=thorPlan(slot);
+  else if(programme==='strength')template=namedPlan(strengthDays[slot%2]);
+  else template={...day,lifts:day.lifts.map(([options,targets])=>({options,targets,defaultChoice:0}))};
+  const lifts=template.lifts.map((lift,i)=>({...lift,prescribedTargets:lift.targets,targets:recovery?lift.targets.slice(0,i===0?2:1):lift.targets}));
   return {...template,day:day.day,week,phase:phase(week),lifts,total:lifts.reduce((sum,lift)=>sum+lift.targets.length,0)};
 }
 export const slotLabel=slot=>slot==null?'Earlier workout':'Week '+weekOf(slot)+' · Day '+(slot%3+1);

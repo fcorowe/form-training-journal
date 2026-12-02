@@ -1,5 +1,5 @@
 import {catalogue,plan,programmeOf,validProgramme,validSlot} from './programme.js';
-export const emptyBook = () => ({version:4, programme:'physique', parked:null, restSeconds:150, active:null, history:[]});
+export const emptyBook = () => ({version:5, programme:'physique', parked:{}, restSeconds:150, active:null, history:[]});
 const perHand=new Set(['Incline kettlebell press','Kettlebell curl','Single-arm kettlebell lateral raise','Double kettlebell front squat','Double kettlebell Romanian deadlift','Kettlebell shrug','Double kettlebell overhead press','Single-arm kettlebell row']);
 const addedLoad=new Set(['Weighted pull-up','Bodyweight pull-up','Weighted chin-up','Bodyweight chin-up','Neutral-grip pull-up','Band-assisted pull-up','Bodyweight Bulgarian split squat','Hanging knee raise','Hanging leg raise','Captain’s chair knee raise','Reverse crunch']);
 export const units = name => name==='Assisted pull-up machine'?'kg assistance':addedLoad.has(name)?'kg added': name==='Dumbbell overhead triceps extension'?'kg':/dumbbell|standing lateral raise/i.test(name)||perHand.has(name)?'kg per hand':'kg';
@@ -14,10 +14,15 @@ function familyFor(entry){
 export function sessionPlan(s){
   const original=plan(s.slot,programmeOf(s));
   if(!s.layout)return original;
-  const lifts=s.layout.map(entry=>{
+  const lifts=s.layout.map((entry,index)=>{
     const family=familyFor(entry);
-    const targets=Array.from({length:entry.count},(_,i)=>family.targets[Math.min(i,family.targets.length-1)]);
-    return {options:family.options,targets,removed:entry.removed};
+    // Thor uses its own prescription for several catalogue lifts. Editing a
+    // session keeps the rep targets and method of its original exercise slots.
+    const prescribed=original.lifts[index];
+    const sameSlot=prescribed?.method && prescribed.options[0]===entry.family;
+    const base=sameSlot?prescribed.prescribedTargets:family.targets;
+    const targets=Array.from({length:entry.count},(_,i)=>base[Math.min(i,base.length-1)]);
+    return {options:family.options,targets,method:sameSlot?prescribed.method:undefined,removed:entry.removed};
   });
   const total=lifts.reduce((sum,lift,i)=>sum+(lift.removed?s.sets[i].length:lift.targets.length),0);
   return {...original,lifts,total};
@@ -72,8 +77,9 @@ export function switchProgramme(book,target){
   if(target===book.programme)return;
   const current=book.active;
   if(current?.deadline)current.restSeconds??=book.restSeconds;
-  book.active=book.parked;
-  book.parked=current;
+  if(current)book.parked[book.programme]=current;
+  book.active=book.parked[target]??null;
+  delete book.parked[target];
   book.programme=target;
 }
 export function newSession(slot,programme='physique'){
@@ -87,12 +93,19 @@ export function nextSet(s){
   const move=unfinished(s.selected)?s.selected:lifts.findIndex((_,m)=>unfinished(m));
   return move<0?null:{move,index:s.sets[move].length};
 }
+export function restAfterSet(s,move,normalRest){
+  const next=nextSet(s);
+  if(!next)return 0;
+  const lift=sessionPlan(s).lifts[move];
+  return next.move===move&&lift.method==='Rest-pause'?15:normalRest;
+}
 export function activeName(s,move){return sessionPlan(s).lifts[move].options[s.choices[move]]}
 export function previous(book,name){
+  const exerciseKey=name.trim().toLowerCase();
   let latest=null;
-  // An unfinished workout in the other programme can already contain logged lifts.
-  for(const session of [...book.history,book.parked].filter(Boolean)){
-    const rows=session.sets.flat().filter(row=>row.name===name);
+  // Sets from other unfinished workouts are already part of the lifting journal.
+  for(const session of [...book.history,...Object.values(book.parked)]){
+    const rows=session.sets.flat().filter(row=>row.name.trim().toLowerCase()===exerciseKey);
     if(!rows.length)continue;
     const when=rows.reduce((t,row)=>Math.max(t,row.loggedAt??session.ended??session.started),0);
     if(!latest||when>=latest.ended)latest={ended:when,programme:programmeOf(session),rows};
@@ -111,7 +124,7 @@ function upgradeSession(old,slot){
   return {...session,slot,selected,lastMove:last<0?null:last,drafts:lifts.map((_,i)=>i===selected?draft:emptyDraft())};
 }
 function validSession(s,complete){
-  if(!s || !validProgramme(programmeOf(s)) || (s.restSeconds!==undefined&&![120,150,180].includes(s.restSeconds)) || (!validSlot(s.slot)&&s.slot!==null) || typeof s.id!=='string' || !/^[a-f0-9-]{36}$/i.test(s.id) || !timestamp(s.started))return false;
+  if(!s || !validProgramme(programmeOf(s)) || (s.restSeconds!==undefined&&![15,120,150,180].includes(s.restSeconds)) || (!validSlot(s.slot)&&s.slot!==null) || typeof s.id!=='string' || !/^[a-f0-9-]{36}$/i.test(s.id) || !timestamp(s.started))return false;
   if(complete ? !timestamp(s.ended) : s.ended!==null)return false;
   if(s.layout!==undefined){
     if(!Array.isArray(s.layout)||!s.layout.length||!Array.isArray(s.sets)||s.layout.length!==s.sets.length)return false;
@@ -136,11 +149,16 @@ export function validate(book){
   }
   if(book?.version===2)book={...book,version:3};
   if(book?.version===3)book={...book,version:4,programme:'physique',parked:null};
-  if(!book||book.version!==4||!validProgramme(book.programme)
-    || (book.parked!==null&&(!validSession(book.parked,false)||programmeOf(book.parked)===book.programme))
+  if(book?.version===4){
+    const parked=book.parked===null?{}:{[programmeOf(book.parked)]:book.parked};
+    book={...book,version:5,parked};
+  }
+  if(!book||book.version!==5||!validProgramme(book.programme)
+    || !book.parked || typeof book.parked!=='object' || Array.isArray(book.parked)
+    || !Object.entries(book.parked).every(([id,s])=>validProgramme(id)&&id!==book.programme&&validSession(s,false)&&programmeOf(s)===id)
     || (book.active&&programmeOf(book.active)!==book.programme)||![120,150,180].includes(book.restSeconds)||!Array.isArray(book.history)
     || !book.history.every(s=>validSession(s,true)) || (book.active!==null&&!validSession(book.active,false)))throw Error('This file contains an unsupported journal.');
-  const sessions=[...book.history,...[book.active,book.parked].filter(Boolean)];
+  const sessions=[...book.history,...Object.values(book.parked),...[book.active].filter(Boolean)];
   const ids=sessions.map(s=>s.id);
   if(new Set(ids).size!==ids.length)throw Error('Duplicate sessions in journal.');
   return book;

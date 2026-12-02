@@ -1,6 +1,6 @@
 const root = self.registration.scope;
 const prefix = 'form-journal:' + new URL(root).pathname + ':';
-const cacheName = prefix + '4';
+const cacheName = prefix + '5';
 const paths = ['index.html','style.css','app.js','journal.js','programme.js','backup.js','manifest.webmanifest','icon-192.png','icon-512.png'];
 const urls = paths.map(path=>new URL(path,root).href);
 self.addEventListener('install',event=>{

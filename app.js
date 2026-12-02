@@ -1,5 +1,5 @@
 import {programmes,programmeOf,savedSlots,catalogue,plan,weekOf,phase,slotLabel,nextPlanned,sessionCount} from './programme.js';
-import {switchProgramme,chooseVariation,sessionPlan,addExercise,setRemoved,changeSetCount,emptyDraft,units,newSession,nextSet,activeName,previous,validLoad,openJournal,writeJournal} from './journal.js';
+import {restAfterSet,switchProgramme,chooseVariation,sessionPlan,addExercise,setRemoved,changeSetCount,emptyDraft,units,newSession,nextSet,activeName,previous,validLoad,openJournal,writeJournal} from './journal.js';
 import {encryptBook,decryptBook} from './backup.js';
 
 const main=document.querySelector('main'), footer=document.querySelector('footer'), status=document.querySelector('#save-status');
@@ -36,9 +36,9 @@ function values(){
   if(w.value===''||r.value===''||!w.validity.valid||!r.validity.valid||!validLoad(+w.value,+r.value))throw Error('Enter a weight and a whole number of reps.');
   return {weight:+w.value,reps:+r.value};
 }
-function pastSet(session,i,name){const row=session?.rows[i];return row?.name===name?row.weight+' × '+row.reps:'—'}
+function pastSet(session,i){const row=session?.rows[i];return row?row.weight+' × '+row.reps:'—'}
 function unfinishedSummary(journal){
-  const count=[journal.active,journal.parked].filter(Boolean).length;
+  const count=Number(Boolean(journal.active))+Object.keys(journal.parked).length;
   return count?' and '+count+' unfinished workout'+(count===1?'':'s'):'';
 }
 function summary(session,editable){
@@ -74,7 +74,7 @@ function render(){
     const slot=s?.slot??nextPlanned(book),day=activePlan??(slot===null?null:plan(slot,book.programme));
     const completed=savedSlots(book).size;
     html=eye('Training journal')+'<h1>Today</h1><div class="hero"><div class="micro">12-week programme</div><div class="heroTitle">'+programmes[book.programme].name+'</div></div><div class="section"><h2>Your programme</h2>'+button('programme','View or switch','plain')+'</div>'+
-      (day?panel((s?'In progress · ':'Up next · ')+slotLabel(slot),'<h2>'+day.title+'</h2><p>'+day.total+' working sets'+(s?.layout?'':' · '+([4,8].includes(day.week)?'25–40':'40–55')+' min')+'</p>'):panel('Programme complete','<h2>36 sessions saved</h2>'))+
+      (day?panel((s?'In progress · ':'Up next · ')+slotLabel(slot),'<h2>'+day.title+'</h2><p>'+day.total+' working sets'+(s?.layout?'':' · '+([4,8].includes(day.week)?'25–40':book.programme==='thor'?'45–60':'40–55')+' min')+'</p>'):panel('Programme complete','<h2>36 sessions saved</h2>'))+
       '<p>'+completed+' of '+sessionCount+' sessions saved</p>';
     if(book.history.length)html+='<div class="section"><h2>Recent sessions</h2></div>'+[...book.history].reverse().slice(0,5).map(h=>button('detail/'+h.id,'<span class="details"><strong>'+plan(h.slot,programmeOf(h)).title+'</strong><small>'+date(h.ended)+' · '+programmes[programmeOf(h)].name+' · '+count(h)+' sets</small></span><span class="arrow">›</span>','item')).join('');
     action=s?primary('resume','Resume workout'):day?primary('preview/'+slot,'View workout'):primary('programme','View programme');
@@ -83,22 +83,22 @@ function render(){
     if(s)action=primary('resume','Resume workout');
   }else if(page==='preview'){
     const day=plan(previewSlot,book.programme),saved=book.history.findLast(h=>programmeOf(h)===book.programme&&h.slot===previewSlot);
-    html=button('programme','‹ All weeks','plain')+eye(programmes[book.programme].name+' / '+slotLabel(previewSlot)+' / '+day.day)+'<h1>'+day.title+'</h1><p>'+day.total+' working sets · '+([4,8].includes(day.week)?'25–40':'40–55')+' min including warm-up.</p>'+panel(day.phase.title,'<p>'+day.phase.cue+'</p>')+
-      '<div class="section"><h2>Recommended order</h2></div><p>'+day.reason+'</p>'+day.lifts.map((l,m)=>'<div class="item"><span class="index">0'+(m+1)+'</span><span class="details"><strong>'+l.options[l.defaultChoice]+'</strong><small>'+l.targets.join(' / ')+' reps · '+(m?'Accessory sets':'Reverse pyramid')+'</small></span></div>').join('')+
-      '<p class="hint">Warm up before the first working set. On the priority lift, start with the heaviest working set and reduce the load for the following sets.</p>'+
+    html=button('programme','‹ All weeks','plain')+eye(programmes[book.programme].name+' / '+slotLabel(previewSlot)+' / '+day.day)+'<h1>'+day.title+'</h1><p>'+day.total+' working sets · '+([4,8].includes(day.week)?'25–40':book.programme==='thor'?'45–60':'40–55')+' min including warm-up.</p>'+panel(day.phase.title,'<p>'+day.phase.cue+'</p>')+
+      '<div class="section"><h2>Recommended order</h2></div><p>'+day.reason+'</p>'+day.lifts.map((l,m)=>'<div class="item"><span class="index">0'+(m+1)+'</span><span class="details"><strong>'+l.options[l.defaultChoice]+'</strong><small>'+l.targets.join(' / ')+' reps · '+(l.method??(m?'Accessory sets':'Reverse pyramid'))+'</small></span></div>').join('')+
+      '<p class="hint">'+(book.programme==='thor'?(previewSlot%3===1?'Warm up, then start light and increase the load across working sets as form allows.':'Warm up before pressing. Reduce the weight on reverse-pyramid sets as the rep target rises.'+(previewSlot%3===0?' Rest 15 seconds between sets within each rest-pause exercise.':'')):'Warm up before the first working set. On the priority lift, start with the heaviest working set and reduce the load for the following sets.')+'</p>'+
       (saved?button('detail/'+saved.id,'View saved workout','plain'):'');
     if(s&&s.slot!==previewSlot)html+=panel('Workout in progress','<p>Finish '+plan(s.slot,programmeOf(s)).title+' before starting another session.</p>');
     action=s?primary('resume','Resume '+plan(s.slot,programmeOf(s)).title):primary('start',saved?'Repeat session':'Start workout');
   }else if(page==='workout'&&slot){
     const prev=previous(book,n);
-    html=exerciseList(s)+(s.deadline?button('rest','Rest · <span id="rest-remaining"></span>','plain'):'')+eye('Exercise '+(lifts.slice(0,m+1).filter(lift=>!lift.removed).length)+' / '+lifts.filter(lift=>!lift.removed).length)+'<h1>'+safe(n)+'</h1><div class="row training"><span>'+(m?'Accessory sets':'Reverse pyramid')+'</span>'+(lifts[m].options.length>1?button('swap','⇄ Swap exercise','swap'):'')+'</div><table><thead><tr><th>Set</th><th>Target</th><th>Last time</th><th>Today</th></tr></thead><tbody>'+lifts[m].targets.map((target,j)=>{
+    html=exerciseList(s)+(s.deadline?button('rest','Rest · <span id="rest-remaining"></span>','plain'):'')+eye('Exercise '+(lifts.slice(0,m+1).filter(lift=>!lift.removed).length)+' / '+lifts.filter(lift=>!lift.removed).length)+'<h1>'+safe(n)+'</h1><div class="row training"><span>'+(lifts[m].method??(m?'Accessory sets':'Reverse pyramid'))+'</span>'+(lifts[m].options.length>1?button('swap','⇄ Swap exercise','swap'):'')+'</div><table><thead><tr><th>Set</th><th>Target</th><th>Last time</th><th>Today</th></tr></thead><tbody>'+lifts[m].targets.map((target,j)=>{
       const row=s.sets[m][j];
-      return '<tr class="'+(i===j?'current':'')+'"><td>0'+(j+1)+'</td><td>'+target+'</td><td>'+pastSet(prev,j,n)+'</td><td>'+(row?button('edit/'+m+'/'+j,'✓ '+row.weight+' × '+row.reps,'edit'):i===j?'Current':'—')+'</td></tr>';
-    }).join('')+'</tbody></table><div class="entry">'+eye('Set 0'+(i+1)+' entry')+fields(s.drafts[m].weight,s.drafts[m].reps,units(n))+(units(n)==='kg added'?'<p class="hint">Enter 0 for bodyweight alone.</p>':'')+'</div>'+panel('Previous session',prev?'<h3>'+date(prev.ended)+'</h3><p>'+programmes[prev.programme].name+'</p><p>'+prev.rows.filter(r=>r.name===n).map(r=>r.weight+' '+units(n)+' × '+r.reps).join(' / ')+'</p>':'<h3>First time logging this lift</h3><p>Today’s sets will be here next time.</p>')+button('finish','Review and finish workout','finish');
+      return '<tr class="'+(i===j?'current':'')+'"><td>0'+(j+1)+'</td><td>'+target+'</td><td>'+pastSet(prev,j)+'</td><td>'+(row?button('edit/'+m+'/'+j,'✓ '+row.weight+' × '+row.reps,'edit'):i===j?'Current':'—')+'</td></tr>';
+    }).join('')+'</tbody></table><div class="entry">'+eye('Set 0'+(i+1)+' entry')+fields(s.drafts[m].weight,s.drafts[m].reps,units(n))+(units(n)==='kg added'?'<p class="hint">Enter 0 for bodyweight alone.</p>':'')+'</div>'+panel('Previous session',prev?'<h3>'+date(prev.ended)+'</h3><p>'+programmes[prev.programme].name+'</p><p>'+prev.rows.map(r=>r.weight+' '+units(n)+' × '+r.reps).join(' / ')+'</p>':'<h3>First time logging this lift</h3><p>Today’s sets will be here next time.</p>')+button('finish','Review and finish workout','finish');
     action=primary('log','Log set');
   }else if(page==='rest'&&slot){
     const last=s.sets[s.lastMove].at(-1);
-    html=eye('Recovery')+'<h1>Rest timer</h1><p>✓ '+safe(last.name)+' · '+last.weight+' '+units(last.name)+' × '+last.reps+'</p><div class="dial"><div class="dialText"><div class="digits"></div><div id="dial-label" class="micro"></div></div></div><div class="controls">'+[120,150,180].map(v=>'<button class="adjust" aria-pressed="'+((s.restSeconds??book.restSeconds)===v)+'" data-action="duration/'+v+'">'+format(v)+'</button>').join('')+'</div>'+panel('Up next / Set 0'+(i+1),'<h2>'+safe(n)+'</h2><p>'+lifts[m].targets[i]+' target reps</p>')+button('edit/'+s.lastMove+'/'+(s.sets[s.lastMove].length-1),'Edit last set','plain')+exerciseList(s);
+    html=eye('Recovery')+'<h1>Rest timer</h1><p>✓ '+safe(last.name)+' · '+last.weight+' '+units(last.name)+' × '+last.reps+'</p><div class="dial"><div class="dialText"><div class="digits"></div><div id="dial-label" class="micro"></div></div></div><div class="controls">'+(s.restSeconds===15?[15,120,150,180]:[120,150,180]).map(v=>'<button class="adjust" aria-pressed="'+((s.restSeconds??book.restSeconds)===v)+'" data-action="duration/'+v+'">'+format(v)+'</button>').join('')+'</div>'+panel('Up next / Set 0'+(i+1),'<h2>'+safe(n)+'</h2><p>'+lifts[m].targets[i]+' target reps</p>')+button('edit/'+s.lastMove+'/'+(s.sets[s.lastMove].length-1),'Edit last set','plain')+exerciseList(s);
     action=primary('continue','Skip rest');
   }else if(page==='inspected'){
     html=exerciseList(s)+eye('Completed exercise')+'<h1>'+safe(activeName(s,inspected))+'</h1>'+s.sets[inspected].map((r,i)=>button('edit/'+inspected+'/'+i,'Set '+(i+1)+' · '+safe(r.name)+' · '+r.weight+' '+units(r.name)+' × '+r.reps+' · Edit','item')).join('');
@@ -122,7 +122,7 @@ function render(){
   }else if(page==='swap'&&slot){
     html=eye('This session')+'<h1>Swap exercise</h1><p>Current lift: '+safe(n)+'. Choose an alternative for the remaining sets.</p>'+lifts[m].options.map((opt,j)=>{
       if(opt===n)return '';
-      const h=previous(book,opt), row=h?.rows.find(v=>v.name===opt);
+      const h=previous(book,opt), row=h?.rows[0];
       return button('choose/'+j,'<span class="details"><strong>'+opt+'</strong><small>'+(row?'Last time · '+row.weight+' '+units(opt)+' × '+row.reps:'First time logging this lift')+'</small></span>'+(opt===n?'✓':'›'),'item');
     }).join('');
     action=primary('resume','Back to workout');
@@ -203,11 +203,11 @@ async function act(raw){
       navigator.storage?.persist?.().catch(()=>{});go(resumePage());break;
     case 'log':{
       const entry=values();
-      await enqueue(b=>{const s=b.active,{move}=nextSet(s);s.sets[move].push({...entry,name:activeName(s,move),loggedAt:Date.now()});s.drafts[move]=emptyDraft();s.lastMove=move;s.browsing=false;s.restSeconds=b.restSeconds;s.selected=nextSet(s)?.move??move;s.deadline=nextSet(s)?Date.now()+b.restSeconds*1000:0});
+      await enqueue(b=>{const s=b.active,{move}=nextSet(s);s.sets[move].push({...entry,name:activeName(s,move),loggedAt:Date.now()});s.drafts[move]=emptyDraft();s.lastMove=move;s.browsing=false;const rest=restAfterSet(s,move,b.restSeconds);s.restSeconds=rest||b.restSeconds;s.selected=nextSet(s)?.move??move;s.deadline=rest?Date.now()+rest*1000:0});
       go(resumePage());break;
     }
     case 'duration':
-      await enqueue(b=>{b.active.deadline+=1000*(Number(arg)-(b.active.restSeconds??b.restSeconds));b.active.restSeconds=b.restSeconds=Number(arg)});go('rest');break;
+      await enqueue(b=>{b.active.deadline+=1000*(Number(arg)-(b.active.restSeconds??b.restSeconds));b.active.restSeconds=Number(arg);if(Number(arg)!==15)b.restSeconds=Number(arg)});go('rest');break;
     case 'continue':await enqueue(b=>{b.active.deadline=0});go('workout');break;
     case 'choose':await enqueue(b=>{const s=b.active,{move}=nextSet(s);chooseVariation(s,move,Number(arg))});go('workout');break;
     case 'edit':editAt=[+arg,+idx];go('edit');break;
